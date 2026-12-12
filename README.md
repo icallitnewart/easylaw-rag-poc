@@ -32,16 +32,19 @@ flowchart TB
   end
 ```
 
-### 2단계 검색 확장
+### 2단계 · LangGraph 흐름 (`rag/graph.py`)
 
 ```mermaid
 flowchart LR
-  Q["질문"] --> R{"분야 필터<br/>documents JOIN"}
-  R --> B["BM25 후보"] & V["벡터 후보"]
-  B & V --> F["RRF 통합"] --> Q2{"qualify<br/>근거 있음?"}
-  Q2 -- 예 --> K["BGE 리랭크"] --> G["Claude 답변 + 출처"]
-  Q2 -- 아니오 --> H["hold: 자료에 없어요."]
-  G & H --> UI["Streamlit 화면"]
+  Q["질문<br/>(분야 필터 선택)"] --> R["retrieve<br/>벡터 20 + BM25 20<br/>→ RRF 상위 8"]
+  R --> Q1{"qualify<br/>벡터 1위 거리 ≤ 0.15?"}
+  Q1 -- 아니오 --> H1["hold: 자료에 없어요."]
+  Q1 -- 예 --> K["rerank<br/>BGE 재정렬"]
+  K --> Q2{"BGE 1위 ≥ 0?"}
+  Q2 -- 아니오 --> H2["hold: 자료에 없어요."]
+  Q2 -- 예 --> G["generate<br/>상위 3개 → Claude Haiku 4.5"]
+  G --> A["답변 + 근거 원문<br/>(Claude가 '자료에 없어요'면 held_by=llm)"]
+  A & H1 & H2 --> UI["Streamlit 화면 (app.py)"]
 ```
 
 ## SQLite 스키마
@@ -145,5 +148,38 @@ SSL_CERT_FILE=/tmp/macos-roots.pem python3 ingest/fetch.py
 - 검색: 기대 문서 1위 12/13, 상위 3위 안 13/13
 - 1위 거리: 자료 있음 최대 0.124 / 자료 없음 최소 0.138 → 임계값 0.13에서 18/18 맞게 구분 (간격이 좁아 질문을 늘려 재보정 필요)
 - 같은 분야지만 자료에 없는 질문(예: 상가 권리금, 거리 0.119)은 1차를 통과해도 Claude가 2차에서 "자료에 없어요."로 답함
+
+## 실행 · 2단계 (혼합 검색 · 재정렬 · LangGraph · Streamlit)
+
+```bash
+.venv/bin/python rag/search.py --hybrid "질문"          # RRF 후보와 BGE 점수
+.venv/bin/python rag/graph.py "질문" [--category 분야]   # LangGraph 한 번 실행
+.venv/bin/python eval/compare.py                         # 1단계 vs 2단계 비교 (Claude 호출 없음)
+.venv/bin/streamlit run app.py                           # 화면: http://127.0.0.1:8501
+```
+
+| 구성 | 구현 | 교안 |
+|---|---|---|
+| BM25 | `rag/bm25.py` · 어절을 두 글자씩 겹쳐 자름 · 표준 라이브러리로 구현(`rank-bm25` 미사용) | 수 02 |
+| RRF | `hybrid_search()` · 벡터 20 + BM25 20, `1/(60+순위)` 합산 → 상위 8 | 수 03 |
+| 재정렬 | `rerank()` · `bge-reranker-v2-m3` ONNX (화요일 `models.py`) | 수 04 |
+| 분야 필터 | `documents.category` JOIN (벡터·BM25 모두) | 수 06 · 목 03 |
+| 그래프 | `rag/graph.py` · retrieve → qualify → rerank → generate / hold | 목 04 |
+| 화면 | `app.py` · 분야 선택, 예시 질문, 답변·근거 원문·검색 과정 표 | 목 07 |
+
+**1단계 vs 2단계** (`eval/compare.py`, 19문항: 자료 있음 13 · 자료 없음 6)
+
+| | 기대 문서 1위 | 상위 3위 |
+|---|---|---|
+| 1단계 벡터 | 12/13 | 13/13 |
+| 2단계 혼합 + 재정렬 | **13/13** | 13/13 |
+
+- 1단계에서 놓친 '빌려준 돈 소송' 질문: 벡터 5위 · BM25 1위였던 소액사건재판 Q&A가 RRF + BGE로 1위
+- 보류 기준 간격: 벡터 거리는 0.124 vs 0.138로 좁고, BGE 점수는 0.37 vs -4.71로 넓음 → 2단계는 BGE ≥ 0을 보류 기준으로 사용
+- '상가 권리금'처럼 분야는 맞지만 자료에 없는 질문은 BGE도 관련 있다고 봄(1.55) → Claude의 2차 판단으로 보류
+
+**의존성 메모**
+- `orjson` 3.13.0은 고쳐진 버전이 없는 취약점 4건(PYSEC-2026-4403~4406)이 있지만 `langgraph-sdk`가 import 시 요구해 사용자 결정으로 설치했습니다. 패치가 나오면 교체합니다.
+- Streamlit 사용 통계 전송은 꺼 두었습니다(`.streamlit/config.toml`).
 
 `data/raw/`는 커밋하지 않고, 추출 결과 `data/docs/`만 커밋합니다.
