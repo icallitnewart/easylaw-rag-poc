@@ -46,8 +46,10 @@ flowchart LR
 
 ## SQLite 스키마
 
-- `documents(id, title, url, category, license, fetched_at)`
-- `chunks(id, document_id, seq, heading, text, vector BLOB)` · 384차원 float32
+- `documents(id, title, category, url, license, based_on, extracted_at)` · 10건
+- `chunks(id, document_id, item_key, kind, heading, text, url, vector BLOB)` · 2,018개, 384차원 float32
+  - `kind`: `body`(본문 □ 섹션) / `qna`(질문·답변 한 쌍)
+  - `heading`: `문서 > 편 > 세부 항목 > 섹션` 경로. 임베딩과 프롬프트에 본문과 함께 넣습니다.
 - 검색: `ORDER BY cosine_distance(vector, ?)` (`models.cosine_distance`를 `create_function`으로 등록)
 
 ## 데이터 출처·라이선스
@@ -102,5 +104,22 @@ python.org에서 받은 macOS용 Python이 `CERTIFICATE_VERIFY_FAILED`를 내면
 security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain > /tmp/macos-roots.pem
 SSL_CERT_FILE=/tmp/macos-roots.pem python3 ingest/fetch.py
 ```
+
+## 실행 · 청킹·임베딩·저장
+
+```bash
+.venv/bin/python ingest/chunk.py   # 청크 통계와 겹침 예시 (저장 안 함)
+.venv/bin/python ingest/store.py   # data/rag.sqlite3 다시 만들기 (약 5분)
+.venv/bin/python rag/search.py "전세 계약이 끝났는데 집주인이 보증금을 안 돌려줘요"
+```
+
+| 설정 | 값 | 이유 |
+|---|---|---|
+| 기본 단위 | 본문 □ 섹션, Q&A 한 쌍 | 문서 구조 기반 청킹 |
+| `MAX_CHARS` | 500 | 이보다 긴 단위만 다시 자름 |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | 400 / 100 | 줄 경계 우선, 줄이 길면 단어 경계에서 겹침 |
+| 근거 | E5 입력 한도 384토큰 | 800/500일 때 90개가 잘려 측정 후 낮춤 → 잘리는 청크 0개 (최대 368토큰) |
+
+검색 확인(1위 코사인 거리): 보증금 반환 0.103, 권고사직 실업급여 0.098, 층간소음 0.088, 전동킥보드 면허 0.082 → 모두 맞는 문서·항목. 자료에 없는 '목성까지 거리'는 0.165로, 보류 임계값을 0.13 근처에서 평가 질문으로 보정할 예정입니다.
 
 `data/raw/`는 커밋하지 않고, 추출 결과 `data/docs/`만 커밋합니다.
