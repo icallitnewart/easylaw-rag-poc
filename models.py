@@ -1,10 +1,11 @@
 # 출처: ai15-student-demos/demos/week-02-tuesday-pdf-rag/models.py (E5·BGE ONNX 실행)
 import json
+import math
+import struct
 import subprocess
 from pathlib import Path
 from urllib.request import urlretrieve
 
-import sqlite_vec
 from tokenizers import Tokenizer
 
 MODEL_DIR = Path(__file__).with_name(".models")
@@ -44,8 +45,24 @@ def infer(name, inputs):
     return json.loads(result.stdout)
 
 
+def to_blob(vector):
+    """벡터를 SQLite BLOB으로 저장할 float32 바이트로 바꿉니다 (sqlite_vec.serialize_float32와 같은 형식)."""
+    return struct.pack(f"<{len(vector)}f", *vector)
+
+
+def from_blob(blob):
+    return struct.unpack(f"<{len(blob) // 4}f", blob)
+
+
+def cosine_distance(a, b):
+    """1 - 코사인 유사도. E5 출력은 길이 1로 정규화되어 있지만 저장 오차를 고려해 다시 나눕니다."""
+    dot = sum(x * y for x, y in zip(a, b))
+    return 1 - dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+
 def embed(texts):
-    return [sqlite_vec.serialize_float32(row) for row in infer("e5", texts)]
+    # 이 맥의 Python sqlite3는 확장 로딩을 지원하지 않아 sqlite-vec 대신 struct로 직렬화합니다.
+    return [to_blob(row) for row in infer("e5", texts)]
 
 
 def rerank(question_passage_pairs):

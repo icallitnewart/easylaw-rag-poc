@@ -1,11 +1,11 @@
 # easylaw-rag-poc
 
-찾기쉬운 생활법령정보(easylaw.go.kr) 공개 안내문 10건을 SQLite 벡터DB에 넣고, 질문과 관련된 청크를 근거로 답하는 로컬 RAG PoC입니다. week2 RAG 실습(청킹 · 임베딩 · sqlite-vec 검색 · 혼합 검색 · 리랭크 · LangGraph)의 개념을 실제 공공데이터에 적용합니다.
+찾기쉬운 생활법령정보(easylaw.go.kr) 공개 안내문 10건을 SQLite 벡터DB에 넣고, 질문과 관련된 청크를 근거로 답하는 로컬 RAG PoC입니다. week2 RAG 실습(청킹 · 임베딩 · SQLite 벡터 검색 · 혼합 검색 · 리랭크 · LangGraph)의 개념을 실제 공공데이터에 적용합니다.
 
 | 구성 | 선택 |
 |---|---|
 | 문서 | 생활법령정보 안내문 10건 (출처·라이선스는 수집 후 아래에 기록) |
-| 벡터DB | SQLite + `sqlite-vec` |
+| 벡터DB | SQLite (벡터는 float32 BLOB, 코사인 거리는 파이썬 함수를 SQL에 등록해 계산) |
 | 임베딩 | `multilingual-e5-small` ONNX (로컬, API 키 불필요) |
 | 답변 | Claude Haiku 4.5 (`ANTHROPIC_API_KEY`) |
 
@@ -24,7 +24,7 @@ flowchart TB
     E1 --> DB[("rag.sqlite3<br/>documents · chunks+vector")]
   end
   subgraph Query["질문 응답"]
-    U["사용자 질문"] --> E2["E5 임베딩<br/>query:"] --> V["sqlite-vec<br/>코사인 거리 Top-K"]
+    U["사용자 질문"] --> E2["E5 임베딩<br/>query:"] --> V["SQLite<br/>cosine_distance Top-K"]
     DB --> V
     V --> T{"1위 거리 ≤ 임계값?"}
     T -- 아니오 --> H["자료에 없어요."]
@@ -48,6 +48,7 @@ flowchart LR
 
 - `documents(id, title, url, category, license, fetched_at)`
 - `chunks(id, document_id, seq, heading, text, vector BLOB)` · 384차원 float32
+- 검색: `ORDER BY cosine_distance(vector, ?)` (`models.cosine_distance`를 `create_function`으로 등록)
 
 ## 데이터 출처·라이선스
 
@@ -70,6 +71,21 @@ flowchart LR
 | 1409 | 이웃 간 분쟁 해결 | 환경·에너지 |
 
 문서 1건은 생활법령 주제 하나이고, 목차의 세부 항목마다 본문(□ 제목 단위 섹션)과 Q&A를 담습니다.
+
+## 설치
+
+공급망 점검을 거친 버전·해시만 설치합니다. 설치 스크립트는 실행하지 않습니다.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-deps --only-binary :all: --require-hashes -r requirements.txt
+npm ci --ignore-scripts
+```
+
+- `requirements.txt`의 해시는 macOS arm64 wheel 기준입니다. 다른 OS에서는 같은 버전으로 해시를 다시 만들어야 합니다.
+- `tokenizers`는 로컬 `tokenizer.json`만 읽으므로 `huggingface_hub` 등 의존성을 넣지 않았습니다(`pip check` 경고 1건은 의도한 것).
+- **sqlite-vec을 쓰지 않는 이유:** python.org판 macOS Python의 `sqlite3`는 확장 로딩(`enable_load_extension`)을 지원하지 않습니다. 그래서 벡터는 `struct`로 float32 BLOB에 저장하고, 코사인 거리는 파이썬 함수를 SQLite에 등록해 계산합니다. 청크 수천 개 규모에서는 충분히 빠릅니다.
+- E5 모델(`Xenova/multilingual-e5-small`, revision 고정)은 첫 실행 때 `.models/`로 내려받습니다. SHA256: tokenizer `0b44a9d7…ebdf4c39`, onnx `f80102d3…6f98c193`.
 
 ## 실행 · 데이터 수집
 
