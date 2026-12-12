@@ -4,7 +4,8 @@ const ort = require('onnxruntime-web');
 
 const [, , mode, modelPath] = process.argv;
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-ort.env.wasm.numThreads = 2;
+// 스레드가 많을수록 빠름 (BGE 8개 재정렬: 2스레드 15.5초 → 8스레드 7.7초). ORT_THREADS로 바꿀 수 있음.
+ort.env.wasm.numThreads = Number(process.env.ORT_THREADS) || Math.min(8, require("node:os").cpus().length);
 
 async function run() {
   const session = await ort.InferenceSession.create(new Uint8Array(fs.readFileSync(modelPath)), {
