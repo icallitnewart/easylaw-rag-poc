@@ -51,4 +51,40 @@ flowchart LR
 
 ## 데이터 출처·라이선스
 
-수집 후 기록합니다.
+- 출처: 법제처 [찾기 쉬운 생활법령정보](https://www.easylaw.go.kr)
+- 이용 조건: [저작권 정책](https://www.easylaw.go.kr/CSP/csp0/introPolicy/getCopyright.do)에 따라 생활법령은 영리 목적을 포함해 자유롭게 활용할 수 있습니다. **출처를 법제처로 표기**해야 하고, 내용을 위조·변조해 제공하면 안 됩니다. 제3자 저작물은 해당 저작자의 정책을 따릅니다.
+- robots.txt: 일반 수집기에 대한 제한 없음 (수집 시 요청 사이 1초 대기)
+- 답변에는 항상 원문 세부 항목 URL을 출처로 붙입니다.
+
+| id | 생활법령 | 분야 |
+|---|---|---|
+| 629 | 주택임대차 | 부동산·임대차 |
+| 722 | 실업급여 | 근로·노동 |
+| 233 | 이혼 | 가정법률 |
+| 835 | 인터넷 쇼핑 | 소비자 |
+| 1809 | 반려동물과 생활하기 | 문화·여가생활 |
+| 239 | 소액사건재판 | 민형사·소송 |
+| 1506 | 전동킥보드 등 운전자 | 교통·운전 |
+| 1704 | 1인가구 지원제도 | 복지 |
+| 293 | 인터넷 명예훼손 | 정보통신·기술 |
+| 1409 | 이웃 간 분쟁 해결 | 환경·에너지 |
+
+문서 1건은 생활법령 주제 하나이고, 목차의 세부 항목마다 본문(□ 제목 단위 섹션)과 Q&A를 담습니다.
+
+## 실행 · 데이터 수집
+
+수집·추출은 표준 라이브러리만 씁니다(설치 불필요).
+
+```bash
+python3 ingest/fetch.py      # data/raw/{id}/ 에 목차·본문·Q&A HTML 저장 (끊기면 이어받기)
+python3 ingest/extract.py    # data/docs/{id}.json 생성
+```
+
+python.org에서 받은 macOS용 Python이 `CERTIFICATE_VERIFY_FAILED`를 내면, 검증을 끄지 말고 macOS 키체인 루트 인증서를 PEM으로 내보내 지정합니다.
+
+```bash
+security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain > /tmp/macos-roots.pem
+SSL_CERT_FILE=/tmp/macos-roots.pem python3 ingest/fetch.py
+```
+
+`data/raw/`는 커밋하지 않고, 추출 결과 `data/docs/`만 커밋합니다.

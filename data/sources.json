@@ -1,0 +1,12 @@
+[
+  {"id": 629,  "clsf": 3,  "title": "주택임대차",            "category": "부동산·임대차"},
+  {"id": 722,  "clsf": 12, "title": "실업급여",              "category": "근로·노동"},
+  {"id": 233,  "clsf": 1,  "title": "이혼",                  "category": "가정법률"},
+  {"id": 835,  "clsf": 8,  "title": "인터넷 쇼핑",           "category": "소비자"},
+  {"id": 1809, "clsf": 9,  "title": "반려동물과 생활하기",   "category": "문화·여가생활"},
+  {"id": 239,  "clsf": 10, "title": "소액사건재판",          "category": "민형사·소송"},
+  {"id": 1506, "clsf": 11, "title": "전동킥보드 등 운전자",  "category": "교통·운전"},
+  {"id": 1704, "clsf": 13, "title": "1인가구 지원제도",      "category": "복지"},
+  {"id": 293,  "clsf": 15, "title": "인터넷 명예훼손",       "category": "정보통신·기술"},
+  {"id": 1409, "clsf": 16, "title": "이웃 간 분쟁 해결",     "category": "환경·에너지"}
+]
