@@ -1,0 +1,17 @@
+# 비밀 값
+.env
+
+# 가상환경·패키지
+.venv/
+__pycache__/
+node_modules/
+
+# 내려받는 모델·원본 HTML·생성 DB
+.models/
+data/raw/
+*.sqlite3
+*.sqlite3-*
+
+# OS·편집기
+.DS_Store
+.vscode/
