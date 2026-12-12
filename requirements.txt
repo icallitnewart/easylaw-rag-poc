@@ -39,8 +39,8 @@ typing_extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
 
 # 2단계: LangGraph · Streamlit (2026-12-05 이전 공개본)
-# orjson은 제외: 고쳐진 버전이 없는 취약점 4건(PYSEC-2026-4403~4406).
-# 주의: langgraph-sdk가 import 시 orjson을 요구해 현재 LangGraph는 import되지 않음 (처리 방법 결정 대기).
+# orjson 3.13.0: 고쳐진 버전이 없는 취약점 4건(PYSEC-2026-4403~4406)이 있으나,
+#   langgraph-sdk가 import 시 요구해 사용자 결정(2026-12-12)으로 위험을 감수하고 설치. 패치 나오면 교체할 것.
 altair==6.3.0 \
     --hash=sha256:7defb6ca730676dfc99a299768e2769f51585fcb3dc960ea71aacc368929d65e
 attrs==26.1.0 \
@@ -137,3 +137,5 @@ xxhash==4.1.0 \
     --hash=sha256:01b051e221fface8991b545aea1ef6172cbfe4a1e15f631995d6f7f695377419
 zstandard==0.26.0 \
     --hash=sha256:884483bc654d345b70a8e219a5711967366d5ee9f5eb4e3e73702f66a0c6ed6d
+orjson==3.13.0 \
+    --hash=sha256:ded33b972cffdaf4ca0ac917338ab61d2bb10d68987dbcae641c313fbfdbf499
