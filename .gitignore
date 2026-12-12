@@ -10,6 +10,8 @@ node_modules/
 .models/
 data/raw/
 *.sqlite3
+# 배포(Vercel)에 함께 올리는 검색 DB (원문 수집 없이 바로 검색)
+!data/rag.sqlite3
 *.sqlite3-*
 
 # OS·편집기

@@ -83,11 +83,11 @@ flowchart LR
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-deps --only-binary :all: --require-hashes -r requirements.txt
+.venv/bin/python -m pip install --no-deps --only-binary :all: --require-hashes -r requirements-local.txt
 npm ci --ignore-scripts
 ```
 
-- `requirements.txt`의 해시는 macOS arm64 wheel 기준입니다. 다른 OS에서는 같은 버전으로 해시를 다시 만들어야 합니다.
+- `requirements-local.txt`의 해시는 macOS arm64 wheel 기준입니다. `requirements.txt`는 Vercel(리눅스 x86_64·aarch64) 배포용입니다.
 - `tokenizers`는 로컬 `tokenizer.json`만 읽으므로 `huggingface_hub` 등 의존성을 넣지 않았습니다(`pip check` 경고 1건은 의도한 것).
 - **sqlite-vec을 쓰지 않는 이유:** python.org판 macOS Python의 `sqlite3`는 확장 로딩(`enable_load_extension`)을 지원하지 않습니다. 그래서 벡터는 `struct`로 float32 BLOB에 저장하고, 코사인 거리는 파이썬 함수를 SQLite에 등록해 계산합니다. 청크 수천 개 규모에서는 충분히 빠릅니다.
 - E5 모델(`Xenova/multilingual-e5-small`, revision 고정)은 첫 실행 때 `.models/`로 내려받습니다. SHA256: tokenizer `0b44a9d7…ebdf4c39`, onnx `f80102d3…6f98c193`.
@@ -196,6 +196,39 @@ SSL_CERT_FILE=/tmp/macos-roots.pem python3 ingest/fetch.py
 - 가장 느린 건 BGE 재정렬입니다. 모델이 크고(약 5억 7천만 매개변수) wasm으로 실행되기 때문입니다. 문서 수와는 거의 상관없습니다.
 - `infer.cjs`의 스레드 수를 2 → 8로 올렸습니다(`ORT_THREADS`로 변경 가능, 12스레드는 7.5초로 차이 작음, 점수는 동일).
 - 더 줄이는 방법(미적용): 본문을 200자로 잘라 재정렬하면 절반으로 줄지만 순위가 바뀔 수 있어 평가가 필요함 · `onnxruntime-node`로 교체는 새 패키지 설치 점검이 필요함
+
+## 배포 · Vercel (재정렬 없는 배포판)
+
+Vercel 무료(Hobby) 함수는 메모리 2GB라 BGE 재정렬(최대 약 2.9GB)을 뺀 배포판을 올립니다. 로컬 Streamlit 앱은 그대로 BGE를 씁니다.
+
+```mermaid
+flowchart LR
+  B["브라우저<br/>public/index.html"] -- "POST /api/ask" --> F["api/ask.py<br/>(Python 함수)"]
+  F --> G["LangGraph (RERANK=0)<br/>retrieve → qualify(거리 ≤ 0.13) → generate / hold"]
+  G --> D[("data/rag.sqlite3<br/>함수와 함께 배포")]
+  G --> M["E5 (onnxruntime)<br/>첫 실행 때 /tmp/models에 받고 SHA-256 확인"]
+  G --> C["Claude Haiku 4.5"]
+  F -- "단계별 JSON 한 줄씩 (NDJSON)" --> B
+```
+
+| 항목 | 로컬 (Streamlit) | Vercel |
+|---|---|---|
+| 화면 | `app.py` | `public/index.html` (프레임워크 없음) |
+| 재정렬 | BGE (node `infer.cjs`) | 없음 → 보류는 거리 ≤ 0.13 + Claude 판단 |
+| E5 | Python `onnxruntime` | 같음 |
+| 의존성 | `requirements-local.txt` (macOS arm64) | `requirements.txt` (리눅스 x86_64·aarch64, 54개, 약 294MB) |
+| 접속 제한 | 없음 (127.0.0.1) | 환경 변수 `ACCESS_CODE`가 있으면 비밀번호 필요, 질문 300자 제한 |
+
+- E5를 node(onnxruntime-web)에서 Python onnxruntime으로 바꾸면서 벡터가 아주 조금 달라져(코사인 거리 최대 0.003) DB를 다시 만들었습니다. 다시 평가한 결과: 벡터 1위 13/13, 거리 ≤ 0.13 기준 답변 13/13 · 보류 5/6 (상가 권리금 0.118은 Claude가 보류), 2단계(BGE) 결과는 그대로.
+- 로컬에서 배포판 시험: `.venv/bin/python scripts/vercel_local.py` → http://127.0.0.1:8600
+- `.vercelignore`로 Streamlit `app.py`, node 파일, 수집·평가 코드는 올리지 않습니다 (`app.py`가 있으면 Vercel이 진입점으로 오해할 수 있음).
+
+**배포 순서**
+1. GitHub에 푸시
+2. vercel.com → Add New → Project → 이 레포 Import (Framework Preset: Other)
+3. Environment Variables: `ANTHROPIC_API_KEY`, `ACCESS_CODE`(공개 링크에서 다른 사람이 내 키로 질문하지 않도록)
+4. Deploy → 빌드 로그에서 Python 3.13과 `requirements.txt` 설치 확인
+5. 첫 질문은 모델(약 129MB)을 받느라 몇 초 더 걸립니다
 
 **의존성 메모**
 - `orjson` 3.13.0은 고쳐진 버전이 없는 취약점 4건(PYSEC-2026-4403~4406)이 있지만 `langgraph-sdk`가 import 시 요구해 사용자 결정으로 설치했습니다. 패치가 나오면 교체합니다.

@@ -8,9 +8,13 @@ retrieve ─▶ qualify? ─예─▶ rerank ─▶ 점수 충분? ─예─▶ 
 - rerank  : BGE로 후보를 다시 채점, 1위 점수가 MIN_RERANK 미만이면 보류
 - generate: 재정렬 상위 TOP_K 청크로 Claude 답변
 
+RERANK=0 (Vercel 배포): BGE는 메모리(약 2.9GB)가 커서 빼고 retrieve → qualify(거리 ≤ 0.13) → generate.
+  RRF 상위 TOP_K 청크로 답하고, 애매한 질문은 Claude의 '자료에 없어요' 판단에 맡깁니다.
+
 python rag/graph.py "질문" [--category 분야]
 """
 
+import os
 import sys
 from pathlib import Path
 from typing import TypedDict
@@ -23,7 +27,10 @@ from rag.answer import NO_ANSWER, build_prompt, call_claude  # noqa: E402
 from rag.search import hybrid_search, rerank  # noqa: E402
 
 TOP_K = 3
-QUALIFY_DISTANCE = 0.15  # 1단계(0.13)보다 느슨하게: 애매한 질문은 BGE가 한 번 더 판단
+RERANK = os.environ.get("RERANK", "1") != "0"
+# 재정렬이 있으면 1단계(0.13)보다 느슨하게: 애매한 질문은 BGE가 한 번 더 판단
+# 재정렬이 없으면 eval/run.py 기준 0.13 (자료 있음 최대 0.120 / 자료 없음 최소 0.118·다음 0.134)
+QUALIFY_DISTANCE = 0.15 if RERANK else 0.13
 MIN_RERANK = 0.0         # eval/compare.py: 자료 있음 최소 0.37 / 자료 없음 최대 -4.71 (상가 권리금 제외)
 
 
@@ -42,11 +49,16 @@ class State(TypedDict, total=False):
 
 def retrieve(state):
     candidates, best = hybrid_search(state["question"], category=state.get("category"))
-    return {"candidates": candidates, "best_distance": best if best is not None else 1.0}
+    out = {"candidates": candidates, "best_distance": best if best is not None else 1.0}
+    if not RERANK:
+        out["hits"] = candidates[:TOP_K]
+    return out
 
 
 def qualify(state):
-    return "rerank" if state["candidates"] and state["best_distance"] <= QUALIFY_DISTANCE else "hold_distance"
+    if not (state["candidates"] and state["best_distance"] <= QUALIFY_DISTANCE):
+        return "hold_distance"
+    return "rerank" if RERANK else "generate"
 
 
 def rerank_node(state):
@@ -80,16 +92,19 @@ def hold_rerank(state):
 def build():
     g = StateGraph(State)
     g.add_node("retrieve", retrieve)
-    g.add_node("rerank", rerank_node)
     g.add_node("generate", generate)
     g.add_node("hold_distance", hold_distance)
-    g.add_node("hold_rerank", hold_rerank)
     g.add_edge(START, "retrieve")
-    g.add_conditional_edges("retrieve", qualify, {"rerank": "rerank", "hold_distance": "hold_distance"})
-    g.add_conditional_edges("rerank", enough, {"generate": "generate", "hold_rerank": "hold_rerank"})
+    if RERANK:
+        g.add_node("rerank", rerank_node)
+        g.add_node("hold_rerank", hold_rerank)
+        g.add_conditional_edges("retrieve", qualify, {"rerank": "rerank", "hold_distance": "hold_distance"})
+        g.add_conditional_edges("rerank", enough, {"generate": "generate", "hold_rerank": "hold_rerank"})
+        g.add_edge("hold_rerank", END)
+    else:
+        g.add_conditional_edges("retrieve", qualify, {"generate": "generate", "hold_distance": "hold_distance"})
     g.add_edge("generate", END)
     g.add_edge("hold_distance", END)
-    g.add_edge("hold_rerank", END)
     return g.compile()
 
 
