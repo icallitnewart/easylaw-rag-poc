@@ -1,0 +1,7 @@
+{
+  "name": "easylaw-rag-poc",
+  "private": true,
+  "dependencies": {
+    "onnxruntime-web": "1.22.0"
+  }
+}
