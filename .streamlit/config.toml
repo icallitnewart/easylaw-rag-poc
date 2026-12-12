@@ -1,0 +1,8 @@
+[browser]
+# Streamlit 사용 통계 전송 끄기
+gatherUsageStats = false
+
+[server]
+# 로컬에서만 접속
+address = "127.0.0.1"
+headless = true
